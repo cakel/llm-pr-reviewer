@@ -23,6 +23,10 @@ on:
         description: "Model for the claude engine only (default 'sonnet' = latest Sonnet; '' = Claude Code's default on the runner)"
         type: string
         default: 'sonnet'
+      kiro-model:
+        description: "Model for the kiro engine only ('' = claude-sonnet-4.6, as kiro-cli's 'auto' sometimes leaves out the summary line; 'auto' = kiro-cli's choice). A model the runner's kiro account does not offer is dropped with a warning"
+        type: string
+        default: ''
       max-diff-bytes:
         description: 'Largest diff (UTF-8 bytes) per review call; a bigger diff is split by file into parts reviewed in parallel and merged. /fix is never split and stops here'
         type: string
@@ -161,6 +165,9 @@ jobs:
           engines: ${{ inputs.engines }}
           effort: ${{ inputs.effort }}
           claude-model: ${{ inputs.claude-model }}
+          # Needs an action pin that has the kiro-model input (the release after v1.3.2); callers pin this
+          # file by SHA, so move the action pin above before telling callers to bump
+          kiro-model: ${{ inputs.kiro-model }}
           max-diff-bytes: ${{ inputs.max-diff-bytes }}
           max-total-diff-bytes: ${{ inputs.max-total-diff-bytes }}
           max-parallel: ${{ inputs.max-parallel }}

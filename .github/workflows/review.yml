@@ -15,6 +15,10 @@ on:
         description: "Model override"
         type: string
         default: ""
+      kiro-model:
+        description: "Model for kiro only ('' = model if set, else claude-sonnet-4.6; 'auto' = kiro-cli's choice)"
+        type: string
+        default: ""
       effort:
         description: "Effort level"
         type: string
@@ -41,4 +45,5 @@ jobs:
           github-token: ${{ github.token }}
           engines: ${{ inputs.engines }}
           model: ${{ inputs.model }}
+          kiro-model: ${{ inputs.kiro-model }}
           effort: ${{ inputs.effort }}

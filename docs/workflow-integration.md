@@ -85,8 +85,9 @@ jobs:
 | :--- | :--- | :--- |
 | `github-token` | `${{ github.token }}` | GitHub API 호출 및 코멘트 작성을 위한 토큰 |
 | `engines` | `"kiro,codex,agy"` | 시도할 CLI 엔진 우선순위 (콤마 구분) |
-| `model` | `""` | 모든 엔진에 넘기는 모델 (기본값: 각 CLI의 디폴트 모델). 자기 모델 입력이 있는 엔진(claude)에는 그쪽이 우선 |
+| `model` | `""` | 모든 엔진에 넘기는 모델 (기본값: 각 CLI의 디폴트 모델). claude에는 `claude-model`이 우선. kiro는 `kiro-model`이 비어 있으면 이 값을 씀 |
 | `claude-model` | `"sonnet"` | claude 엔진 전용 모델. `sonnet`은 최신 Sonnet 별칭. `""`이면 `model`, 그것도 없으면 러너의 Claude Code 기본 모델. `model`은 kiro·codex·agy에도 넘어가므로 Claude 모델 이름은 여기에 지정 |
+| `kiro-model` | `""` | kiro 엔진 전용 모델. `""`이면 `model`, 그것도 없으면 `claude-sonnet-4.6`(크레딧 1.3배). kiro-cli 기본값 `auto`는 요청마다 모델을 골라 가끔 요약 줄을 빠뜨리기 때문(→ 다음 엔진으로 폴백). `auto`를 지정하면 kiro-cli가 고름. 러너의 kiro 계정이 제공하지 않는 모델이면 경고 후 kiro-cli 기본 모델로 실행. 쓸 수 있는 이름은 러너 계정에서 `kiro-cli chat --list-models` |
 | `effort` | `"medium"` | 추론 강도 (`low`, `medium`, `high`) |
 | `state-file` | `~/.llm-pr-reviewer/state.json` | 성공 엔진 상태 파일 경로 |
 | `max-diff-bytes` | `"200000"` | 리뷰 1회에 보내는 diff 한도(UTF-8 바이트). 넘으면 파일 단위로 나눠 병렬 리뷰 후 합침. `/fix`는 나누지 않고 여기서 멈춤 |

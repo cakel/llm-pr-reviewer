@@ -38,6 +38,12 @@ class TestMainArgs(unittest.TestCase):
         with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1", "--claude-model", ""]):
             self.assertEqual(parse_args().claude_model, "")
 
+    def test_kiro_model_defaults_to_kiro_cli_auto(self):
+        with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1"]):
+            self.assertEqual(parse_args().kiro_model, "")              # the action passes claude-sonnet-4.6
+        with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1", "--kiro-model", "claude-sonnet-4.6"]):
+            self.assertEqual(parse_args().kiro_model, "claude-sonnet-4.6")
+
     def test_max_diff_bytes_flag(self):
         with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1"]):
             self.assertEqual(parse_args().max_diff_bytes, 200_000)

@@ -40,6 +40,9 @@ kiro-cli login
 
 # 인증 상태 확인
 kiro-cli whoami
+
+# 리뷰에 쓸 모델이 있는지 확인 (action은 kiro-model·model이 비어 있으면 claude-sonnet-4.6을 씀. 목록에 없으면 경고 후 기본 모델로 실행)
+kiro-cli chat --list-models
 ```
 
 ### B. Codex CLI (`codex`)

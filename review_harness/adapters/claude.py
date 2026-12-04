@@ -4,7 +4,7 @@ import json
 import os
 import shutil
 import subprocess
-from .base import EngineAdapter
+from .base import EngineAdapter, cli_output
 
 
 class ClaudeAdapter(EngineAdapter):
@@ -84,7 +84,7 @@ class ClaudeAdapter(EngineAdapter):
                 text=True,
                 timeout=timeout_sec,
             )
-            output = res.stdout if res.stdout else res.stderr
+            output = cli_output(res.stdout, res.stderr, res.returncode)
             return output, res.returncode
         except subprocess.TimeoutExpired:
             return "Claude execution timed out", 124

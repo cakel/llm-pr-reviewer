@@ -12,13 +12,17 @@ inputs:
     required: false
     default: "kiro,codex,agy,claude"
   model:
-    description: "Model override for CLI engines (passed to every engine that has no model of its own)"
+    description: "Model override for CLI engines (passed to every engine that has no model of its own; claude-model wins for claude, and kiro uses this when kiro-model is empty)"
     required: false
     default: ""
   claude-model:
     description: "Model for the claude engine only. Default 'sonnet' (alias for the latest Sonnet); '' falls back to `model`, or Claude Code's own default on the runner"
     required: false
     default: "sonnet"
+  kiro-model:
+    description: "Model for the kiro engine only. '' (default) = `model` if set, else claude-sonnet-4.6, because kiro-cli's own default 'auto' picks a model per request and sometimes leaves out the summary line. 'auto' = kiro-cli's choice. A model the runner's kiro account does not offer is dropped with a warning, and kiro-cli's default is used"
+    required: false
+    default: ""
   effort:
     description: "Reasoning effort (e.g. low, medium, high)"
     required: false
@@ -105,6 +109,7 @@ runs:
           --engines "${{ inputs.engines }}" \
           --model "${{ inputs.model }}" \
           --claude-model "${{ inputs.claude-model }}" \
+          --kiro-model "${{ inputs.kiro-model != '' && inputs.kiro-model || (inputs.model != '' && inputs.model || 'claude-sonnet-4.6') }}" \
           --effort "${{ inputs.effort }}" \
           --max-diff-bytes "${{ inputs.max-diff-bytes }}" \
           --max-total-diff-bytes "${{ inputs.max-total-diff-bytes }}" \

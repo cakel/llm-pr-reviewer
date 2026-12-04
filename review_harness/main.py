@@ -43,6 +43,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--claude-model", default="sonnet",
                         help="Model for the claude engine only (default: sonnet, the latest Sonnet). '' = use --model, "
                              "or Claude Code's own default. --model would also reach kiro/codex/agy, which do not know Claude model names")
+    parser.add_argument("--kiro-model", default="",
+                        help="Model for the kiro engine only (e.g. claude-sonnet-4.6). '' (default) = use --model, or kiro-cli's "
+                             "own default 'auto'. The action sets claude-sonnet-4.6: auto picks a model per request and "
+                             "sometimes leaves out the summary line")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--state-file", default=None)
     parser.add_argument("--diff-file", default=None, help="Path to pre-verified diff file")
@@ -204,7 +208,7 @@ def main() -> int:
     state_mgr = StateManager(state_file_path=args.state_file)
     engines = available_engines(state_mgr.prioritize_engines(requested_engines), AVAILABLE_ADAPTERS)
 
-    engine_models = {"claude": args.claude_model} if args.claude_model else {}
+    engine_models = {name: m for name, m in (("claude", args.claude_model), ("kiro", args.kiro_model)) if m}
 
     work_dir = Path("/tmp") / f"review_{args.pr}_{args.head[:7]}"
     work_dir.mkdir(parents=True, exist_ok=True)

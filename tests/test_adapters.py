@@ -6,6 +6,7 @@ from review_harness.adapters.claude import ClaudeAdapter
 from review_harness.adapters.kiro import KiroAdapter
 from review_harness.adapters.codex import CodexAdapter
 from review_harness.adapters.agy import AgyAdapter
+from review_harness.adapters.base import cli_output
 
 
 class TestAdapters(unittest.TestCase):
@@ -78,6 +79,88 @@ class TestAdapters(unittest.TestCase):
         self.assertEqual(claude.classify_error("Rate limit exceeded 429", 1), "rate_limited")
         self.assertEqual(claude.classify_error("Insufficient quota for current plan", 1), "quota_exceeded")
         self.assertEqual(claude.classify_error("Unauthorized 401 token invalid", 1), "auth_failed")
+
+
+    def test_cli_output_keeps_stderr_on_failure_only(self):
+        self.assertEqual(cli_output("review\nKEY={}\n", "warning: noise\n", 0), "review\nKEY={}\n")
+        self.assertEqual(cli_output("", "only stderr", 0), "only stderr")
+        self.assertEqual(cli_output("partial\n", "Error: token expired\n", 1), "partial\nError: token expired\n")
+        self.assertEqual(cli_output(None, "boom", 2), "boom")
+        self.assertEqual(cli_output("out", "", 1), "out")
+        self.assertEqual(cli_output("\n", "Error: not logged in", 1), "Error: not logged in")   # blank stdout
+        self.assertEqual(cli_output("\n", "", 0), "\n")
+        self.assertEqual(cli_output("\n", "echoed prompt KEY={}", 0), "\n")   # success: never parse stderr
+
+    def kiro_with_models(self, listing):
+        """KiroAdapter whose `--list-models` returns `listing` (rc, stdout); records the chat command."""
+        kiro, chats = KiroAdapter(), []
+
+        def fake_run(cmd, **kwargs):
+            if "--list-models" in cmd:
+                if isinstance(listing, Exception):
+                    raise listing
+                return MagicMock(returncode=listing[0], stdout=listing[1], stderr="")
+            chats.append(cmd)
+            return MagicMock(returncode=0, stdout="ok", stderr="")
+
+        return kiro, chats, fake_run
+
+    def test_kiro_drops_a_model_the_account_does_not_offer(self):
+        import contextlib, io, json
+        listing = (0, json.dumps({"models": [{"model_id": "auto"}, {"model_id": "claude-sonnet-4.5"}]}))
+        kiro, chats, fake_run = self.kiro_with_models(listing)
+        out = io.StringIO()
+        with patch("subprocess.run", side_effect=fake_run) as run, contextlib.redirect_stdout(out):
+            kiro.run("P", "/tmp", model="claude-sonnet-4.6")
+            kiro.run("P", "/tmp", model="claude-sonnet-4.6")
+            kiro.run("P", "/tmp", model="claude-sonnet-4.5")
+        self.assertNotIn("--model", chats[0])
+        self.assertNotIn("--model", chats[1])
+        self.assertEqual(chats[2][chats[2].index("--model") + 1], "claude-sonnet-4.5")
+        self.assertEqual(out.getvalue().count("::warning::kiro model 'claude-sonnet-4.6' is not offered"), 1)
+        self.assertEqual(sum("--list-models" in c.args[0] for c in run.call_args_list), 1)   # listed once
+
+    def test_kiro_auto_is_never_dropped(self):
+        import json
+        kiro, chats, fake_run = self.kiro_with_models((0, json.dumps({"models": [{"model_id": "claude-sonnet-4.6"}]})))
+        with patch("subprocess.run", side_effect=fake_run):
+            kiro.run("P", "/tmp", model="auto")
+        self.assertEqual(chats[0][chats[0].index("--model") + 1], "auto")
+
+    def test_kiro_detect_lists_the_models_up_front(self):
+        kiro = KiroAdapter()
+        res = MagicMock(returncode=0, stdout='{"models": [{"model_id": "auto"}]}', stderr="")
+        with patch("shutil.which", return_value="/usr/bin/kiro-cli"), patch("subprocess.run", return_value=res):
+            self.assertTrue(kiro.detect())
+        self.assertEqual(kiro._models, {"auto"})
+
+    def test_kiro_keeps_the_model_when_the_list_is_unreadable(self):
+        for listing in ((1, ""), (0, "not json"), OSError("boom")):
+            kiro, chats, fake_run = self.kiro_with_models(listing)
+            with patch("subprocess.run", side_effect=fake_run):
+                kiro.run("P", "/tmp", model="claude-sonnet-4.6")
+            self.assertEqual(chats[0][chats[0].index("--model") + 1], "claude-sonnet-4.6", repr(listing))
+
+    def test_codex_keeps_stderr_after_last_message_on_failure(self):
+        import tempfile
+        from pathlib import Path
+
+        def fake_run(cmd, **kwargs):
+            Path(cmd[cmd.index("-o") + 1]).write_text("partial", encoding="utf-8")
+            return MagicMock(returncode=fail, stdout="", stderr="Error: 401 Unauthorized")
+
+        for fail, expected in ((1, "partial\nError: 401 Unauthorized"), (0, "partial")):
+            with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run", side_effect=fake_run):
+                out, _ = CodexAdapter().run("PROMPT", tmp)
+            self.assertEqual(out, expected)
+
+    def test_kiro_run_passes_model_and_keeps_stderr_on_failure(self):
+        res = MagicMock(returncode=1, stdout="some text", stderr="Error: not logged in")
+        with patch("subprocess.run", return_value=res) as run:
+            out, code = KiroAdapter().run("PROMPT", "/tmp", model="claude-sonnet-4.6", effort="medium")
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-sonnet-4.6")
+        self.assertEqual((out, code), ("some text\nError: not logged in", 1))
 
 
 if __name__ == "__main__":

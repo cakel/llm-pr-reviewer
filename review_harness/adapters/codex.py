@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from .base import EngineAdapter
+from .base import EngineAdapter, cli_output
 
 
 class CodexAdapter(EngineAdapter):
@@ -61,9 +61,11 @@ class CodexAdapter(EngineAdapter):
                 timeout=timeout_sec,
             )
             if last_msg_path.exists():
-                output = last_msg_path.read_text(encoding="utf-8", errors="replace")
+                # The final message replaces stdout; on a failed exit stderr still goes after it
+                output = cli_output(last_msg_path.read_text(encoding="utf-8", errors="replace"),
+                                    res.stderr if res.returncode != 0 else "", res.returncode)
             else:
-                output = res.stdout if res.stdout else res.stderr
+                output = cli_output(res.stdout, res.stderr, res.returncode)
             return output, res.returncode
         except subprocess.TimeoutExpired:
             return "Codex execution timed out", 124

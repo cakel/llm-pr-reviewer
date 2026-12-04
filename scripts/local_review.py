@@ -31,6 +31,9 @@ def parse_args():
     parser.add_argument("--claude-model", default="sonnet",
                         help="Model for --engine claude; wins over --model, as in CI (default: sonnet, the latest Sonnet; "
                              "'' = use --model, or Claude Code's own default)")
+    parser.add_argument("--kiro-model", default="",
+                        help="Model for --engine kiro; wins over --model (e.g. claude-sonnet-4.6, as the CI action uses; "
+                             "default '' = use --model, or kiro-cli's own default 'auto')")
     parser.add_argument("--effort", default="medium", help="Reasoning effort")
     parser.add_argument("--previous-findings", default=None, help="Path to previous findings markdown or raw text")
     parser.add_argument("--user-guidance", default=None, help="Maintainer direction or specific instructions")
@@ -97,6 +100,7 @@ def main():
 
     # 3. Review (split into parts above --max-diff-bytes, reviewed in parallel)
     delimiter, summary_key = generate_tokens()
+    engine_models = {name: m for name, m in (("claude", args.claude_model), ("kiro", args.kiro_model)) if m}
     print(f"🚀 Invoking {args.engine} engine for adversarial analysis...")
     with tempfile.TemporaryDirectory() as temp_dir:
         result = review_diff(
@@ -108,7 +112,7 @@ def main():
             summary_key=summary_key,
             work_dir=temp_dir,
             model=args.model,
-            engine_models={"claude": args.claude_model} if args.claude_model else None,
+            engine_models=engine_models,
             effort=args.effort,
             previous_findings=previous_findings,
             user_guidance=args.user_guidance,
@@ -126,7 +130,7 @@ def main():
     icon = "🛑" if decision == "request_changes" else "✅"
 
     print("\n" + "=" * 60)
-    shown_model = (args.claude_model if args.engine == "claude" else None) or args.model or "auto"
+    shown_model = engine_models.get(args.engine) or args.model or "auto"
     print(f"## 🤖 Local Adversarial Review ({args.engine.upper()} / {shown_model}, {args.effort})")
     print("=" * 60)
     print(cleaned_review)
