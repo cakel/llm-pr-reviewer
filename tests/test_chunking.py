@@ -265,6 +265,40 @@ class TestReviewDiff(unittest.TestCase):
         self.assertIn("Part 2/", out.getvalue())
         self.assertIn("not started: another part failed on every engine", out.getvalue())
 
+    def test_part_stopped_by_another_is_not_blamed(self):
+        import contextlib, io
+        both_running = threading.Barrier(2, timeout=5)
+
+        class Parts(FakeAdapter):
+            def run(self, prompt, *a, **k):
+                n = int(re.search(r"You see only part (\d+) of", prompt).group(1))
+                both_running.wait()
+                if n == 1:
+                    return "quota exceeded", 1            # part 1 fails on the only engine
+                time.sleep(0.3)                           # part 2 is mid-run while part 1's worker marks the failure
+                return "### Summary\nno summary line", 0  # would be retried, but the stop wins
+
+        class Open:                                       # admit both parts at once
+            def __init__(self, *a):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(runner, "plan_workers", return_value=2), \
+             patch.object(runner, "Admission", Open):
+            result = review_diff(self.DIFF, size(self.DIFF) // 2 + 1, ["a"], {"a": Parts("a")}, "D",
+                                 "REVIEW_SUMMARY_k", self.tmp.name, None, None, max_parallel=2)
+        log = out.getvalue()
+        self.assertIsNone(result)
+        self.assertIn("Every engine failed on part 1/2", log)
+        self.assertNotIn("Every engine failed on part 2/2", log)
+        self.assertIn("Part 2/2 ended early: another part failed on every engine.", log)
+
     def test_any_failed_part_fails_the_review(self):
         a = FakeAdapter("a", fail_on={2})
         self.assertIsNone(self.run_review({"a": a}, size(self.DIFF) // 3))
@@ -288,6 +322,173 @@ class TestReviewDiff(unittest.TestCase):
         small, big = FakeAdapter("small", max_prompt_bytes=100), FakeAdapter("big")
         result = self.run_review({"small": small, "big": big}, size(self.DIFF))
         self.assertEqual((small.calls, result.engines), ([], ["big"]))
+
+
+class TestRunWithFallback(unittest.TestCase):
+    KEY = "REVIEW_SUMMARY_secret"
+    PROMPT = f"review this; end with {KEY}={{...}}"
+    GOOD = f'### Summary\nok\n\n### Findings\nNo findings.\n{KEY}={{"critical":0,"major":0,"minor":0,"nit":0}}\n'
+    NO_SUMMARY = "### Summary\nok\n\n### Findings\nNo findings.\n"
+
+    class Scripted(EngineAdapter):
+        def __init__(self, name, outputs):
+            self.name, self.outputs, self.calls = name, list(outputs), 0
+
+        def detect(self):
+            return True
+
+        def run(self, prompt, work_dir, model=None, effort=None, timeout_sec=300):
+            self.calls += 1
+            return self.outputs.pop(0)
+
+    def setUp(self):
+        env = patch.dict("os.environ", {"GITHUB_ACTIONS": "true"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_engines(self, *adapters, stop=None):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = runner.run_with_fallback(self.PROMPT, [a.name for a in adapters], {a.name: a for a in adapters},
+                                           self.KEY, ".", None, None, stop=stop)
+        return got, out.getvalue()
+
+    def test_only_one_retry_per_call(self):
+        kiro = self.Scripted("kiro", [(self.NO_SUMMARY, 0), (self.NO_SUMMARY, 0)])
+        codex = self.Scripted("codex", [(self.NO_SUMMARY, 0)])
+        claude = self.Scripted("claude", [(self.GOOD, 0)])
+        got, _ = self.run_engines(kiro, codex, claude)
+        self.assertEqual((got[0], kiro.calls, codex.calls, claude.calls), ("claude", 2, 1, 1))
+
+    def test_stop_event_ends_before_retry_and_next_engine(self):
+        stop = threading.Event()
+
+        class SetsStop(self.Scripted):
+            def run(self, *a, **k):
+                stop.set()                        # another part fails meanwhile
+                return super().run(*a, **k)
+
+        kiro, codex = SetsStop("kiro", [(self.NO_SUMMARY, 0)]), self.Scripted("codex", [(self.GOOD, 0)])
+        got, log = self.run_engines(kiro, codex, stop=stop)
+        self.assertEqual((got, kiro.calls, codex.calls), (None, 1, 0))
+        self.assertIn("Stopped before engine 'codex': another part failed on every engine.", log)
+
+    def test_slow_run_is_not_retried(self):
+        kiro = self.Scripted("kiro", [(self.NO_SUMMARY, 0)])
+        codex = self.Scripted("codex", [(self.GOOD, 0)])
+        with patch.object(runner, "RETRY_MAX_RUN_SEC", -1):
+            got, log = self.run_engines(kiro, codex)
+        self.assertEqual((got[0], kiro.calls), ("codex", 1))
+        self.assertNotIn("Retrying", log)
+
+    def test_no_retry_announced_once_stopped(self):
+        stop = threading.Event()
+
+        class SetsStop(self.Scripted):
+            def run(self, *a, **k):
+                stop.set()
+                return super().run(*a, **k)
+
+        _, log = self.run_engines(SetsStop("kiro", [(self.NO_SUMMARY, 0)]), stop=stop)
+        self.assertNotIn("Retrying", log)
+
+    def test_error_class_comes_from_the_end_of_the_output(self):
+        echoed = "PROMPT: look for auth bypass and login flaws\n" + "x" * runner.CLASSIFY_TAIL_CHARS
+        _, log = self.run_engines(self.Scripted("codex", [(echoed + "\nError: connection reset", 1)]))
+        self.assertIn("(exit code 1, execution_failed;", log)
+
+    def test_key_split_by_line_and_zero_width_separators_stays_masked(self):
+        for sep in ("\x1e", " ", "​", "\x0b", "\r"):
+            _, log = self.run_engines(self.Scripted("kiro", [(f"leak {sep.join(self.KEY)}\n", 1)]))
+            self.assertIn("leak REVIEW_SUMMARY_<key>", log, repr(sep))
+            self.assertNotIn(self.KEY[:-1], log.replace("\n", "").replace(sep, ""), repr(sep))
+
+    def test_local_run_prints_plain_tail(self):
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": ""}):
+            _, log = self.run_engines(self.Scripted("kiro", [("Error: not logged in", 1)]))
+        self.assertIn("--- Engine 'kiro' output (last 1 of 1 lines) ---\nError: not logged in\n--- end ---", log)
+        self.assertNotIn("::group::", log)
+        self.assertNotIn("::stop-commands::", log)
+
+    def test_missing_summary_retries_same_engine_once(self):
+        kiro = self.Scripted("kiro", [(self.NO_SUMMARY, 0), (self.GOOD, 0)])
+        codex = self.Scripted("codex", [(self.GOOD, 0)])
+        got, log = self.run_engines(kiro, codex)
+        self.assertEqual((got[0], kiro.calls, codex.calls), ("kiro", 2, 0))
+        self.assertIn("Engine 'kiro' failed (exit code 0; Review output did not contain", log)
+        self.assertIn("Retrying the same engine once", log)
+        self.assertIn("Engine 'kiro' completed review (retry) successfully.", log)
+
+    def test_second_format_failure_falls_back(self):
+        kiro = self.Scripted("kiro", [(self.NO_SUMMARY, 0), (self.NO_SUMMARY, 0)])
+        codex = self.Scripted("codex", [(self.GOOD, 0)])
+        got, log = self.run_engines(kiro, codex)
+        self.assertEqual((got[0], kiro.calls, codex.calls), ("codex", 2, 1))
+        self.assertIn("Engine 'kiro' failed (retry) (exit code 0;", log)
+
+    def test_nonzero_exit_is_not_retried_and_reports_exit_code(self):
+        kiro = self.Scripted("kiro", [("Error: rate limit exceeded", 1)])
+        codex = self.Scripted("codex", [(self.GOOD, 0)])
+        got, log = self.run_engines(kiro, codex)
+        self.assertEqual((got[0], kiro.calls), ("codex", 1))
+        self.assertIn("(exit code 1, rate_limited; Review output did not contain", log)
+        self.assertNotIn("Retrying", log)
+
+    def test_failed_output_tail_is_inert_and_masks_the_key(self):
+        evil = "\n".join(f"line {i}" for i in range(30)) + f"\n::error::injected\n\x1b[31m{self.KEY}=oops\x1b[0m\n\n"
+        kiro = self.Scripted("kiro", [(evil, 1)])
+        got, log = self.run_engines(kiro)
+        self.assertIsNone(got)
+        self.assertIn("::group::Engine 'kiro' output (last 20 of 32 lines)", log)
+        token = re.search(r"^::stop-commands::(\w+)$", log, re.M).group(1)
+        lines = log.splitlines()
+        start, end = lines.index(f"::stop-commands::{token}"), lines.index(f"::{token}::")
+        self.assertLess(start, lines.index("::error::injected"))          # printed only while commands are off
+        self.assertLess(lines.index("::error::injected"), end)
+        self.assertEqual(lines[end + 1], "::endgroup::")
+        self.assertNotIn("line 11\n", log)                                 # only the tail
+        self.assertNotIn(self.KEY, log)
+        self.assertIn("REVIEW_SUMMARY_<key>=oops", log)
+        self.assertNotIn("\x1b", log)
+
+    def test_key_split_by_control_characters_stays_masked(self):
+        spliced = "\x01".join(self.KEY)
+        _, log = self.run_engines(self.Scripted("kiro", [(f"leak {spliced}\n", 1)]))
+        self.assertNotIn(self.KEY, log)
+        self.assertIn("leak REVIEW_SUMMARY_<key>", log)
+
+    def test_tail_block_is_one_write(self):
+        writes = []
+
+        class Recorder:
+            def write(self, s):
+                writes.append(s)
+
+            def flush(self):
+                pass
+
+        with patch.object(runner.sys, "stdout", Recorder()):
+            runner.print_output_tail("kiro", "a\n::error::x\nb", self.KEY)
+        self.assertEqual(len(writes), 1)           # nothing another thread prints can land inside the window
+        block = writes[0].splitlines()
+        self.assertTrue(block[0].startswith("::group::") and block[1].startswith("::stop-commands::"))
+        self.assertEqual(block[-2:], [f"::{block[1].split('::')[2]}::", "::endgroup::"])
+
+    def test_kiro_gets_its_own_model(self):
+        seen = {}
+
+        class Record(self.Scripted):
+            def run(self, prompt, work_dir, model=None, effort=None, timeout_sec=300):
+                seen[self.name] = model
+                return super().run(prompt, work_dir, model, effort, timeout_sec)
+
+        kiro, codex = Record("kiro", [("quota exceeded", 1)]), Record("codex", [(self.GOOD, 0)])
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.run_with_fallback(self.PROMPT, ["kiro", "codex"], {"kiro": kiro, "codex": codex}, self.KEY, ".",
+                                     "shared", None, engine_models={"kiro": "claude-sonnet-4.6"})
+        self.assertEqual(seen, {"kiro": "claude-sonnet-4.6", "codex": "shared"})
 
 
 class TestPlanWorkers(unittest.TestCase):

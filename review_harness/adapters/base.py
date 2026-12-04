@@ -4,6 +4,21 @@ from abc import ABC, abstractmethod
 import re
 
 
+def cli_output(stdout: str | None, stderr: str | None, returncode: int) -> str:
+    """Text a CLI run returns for parsing: stdout, or stderr when stdout is empty.
+
+    On a non-zero exit stderr is added after stdout, so the error (auth, quota, bad flag) reaches the log
+    even when the CLI also wrote something to stdout. A successful run keeps stdout alone: the summary
+    line must be the last line, and stderr carries only CLI noise then.
+    """
+    stdout, stderr = stdout or "", stderr or ""
+    if returncode != 0 and stdout.strip() and stderr.strip():
+        return f"{stdout.rstrip()}\n{stderr}"
+    if returncode == 0:
+        return stdout if stdout else stderr          # as before: a success's stderr may echo the prompt
+    return stdout if stdout.strip() else stderr or stdout
+
+
 class EngineAdapter(ABC):
     """Abstract base class for all CLI review engines."""
 

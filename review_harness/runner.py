@@ -6,7 +6,12 @@ included) and is capped so one account does not hit the engine's rate limit with
 """
 
 import os
+import re
+import secrets
+import sys
 import threading
+import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -157,29 +162,106 @@ def engine_model(name: str, model: str | None, engine_models: dict[str, str] | N
     return (engine_models or {}).get(name) or model or None
 
 
+# Lines of a failed engine's output shown in the job log, and the width each line is cut to
+FAILED_OUTPUT_TAIL_LINES = 20
+FAILED_OUTPUT_LINE_CHARS = 300
+# classify_error reads only the end of a failed output: codex echoes the whole prompt to stderr, and the
+# prompt and review text say "auth" and "login" often enough to pass for an auth failure
+CLASSIFY_TAIL_CHARS = 2000
+# Longest first run after which a missing summary line is still retried on the same engine (reviews take
+# ~10-40 s; a run near the 300 s timeout is not worth doubling)
+RETRY_MAX_RUN_SEC = 120
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+# Parts fail on concurrent threads: one tail block must not interleave with another's, or a second
+# ::stop-commands:: lands inside the first window and its engine text runs as workflow commands once the
+# first token turns commands back on
+_TAIL_LOCK = threading.Lock()
+
+
+def _visible(line: str) -> str:
+    """`line` without control, format (zero-width) and separator characters; tabs are kept."""
+    return "".join(c for c in line if c == "\t" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
+
+
+def print_output_tail(name: str, output: str, summary_key: str, label: str = "") -> None:
+    """Show the end of a failed engine's output, so the cause is visible in the log.
+
+    In GitHub Actions the tail goes in a collapsed group, and workflow commands in it are switched off
+    (::stop-commands:: with a fresh token): it is engine text steered by the PR diff. The block goes out as one
+    write under a lock, as parts are reviewed on several threads.
+    The summary key (a pre-shared signing secret with --summary-key) is masked where it appears as is, after
+    invisible characters are dropped. That is a best effort: the key is in the prompt, so a model told to can
+    spell it out some other way, here and in the review it posts alike.
+    """
+    lines = []
+    for ln in _ANSI.sub("", output or "").split("\n"):        # "\n" only: splitlines() would split on \x1e, U+2028...
+        lines.append(_visible(ln).replace(summary_key, "REVIEW_SUMMARY_<key>")[:FAILED_OUTPUT_LINE_CHARS])
+    while lines and not lines[-1].strip():
+        lines.pop()
+    tail = lines[-FAILED_OUTPUT_TAIL_LINES:]
+    shown = f"last {len(tail)} of {len(lines)} lines" if tail else "empty"
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        token = secrets.token_hex(16)
+        block = [f"::group::Engine '{name}' output{label} ({shown})", f"::stop-commands::{token}",
+                 *tail, f"::{token}::", "::endgroup::"]
+    else:
+        block = [f"--- Engine '{name}' output{label} ({shown}) ---", *tail, "--- end ---"]
+    with _TAIL_LOCK:
+        sys.stdout.write("\n".join(block) + "\n")
+        sys.stdout.flush()
+
+
 def run_with_fallback(prompt: str, engines: list[str], adapters: dict[str, EngineAdapter], summary_key: str,
                       work_dir: str, model: str | None, effort: str | None,
-                      label: str = "", engine_models: dict[str, str] | None = None) -> tuple[str, str, dict[str, int]] | None:
+                      label: str = "", engine_models: dict[str, str] | None = None,
+                      stop: threading.Event | None = None) -> tuple[str, str, dict[str, int]] | None:
     """Try `engines` in order until one returns a parseable review. Returns (engine, review, counts).
 
+    An engine that exits 0 but whose output fails the summary check (e.g. it left out the summary line) is
+    run once more before the next engine: the review itself was done, and models drop that line now and then.
+    Only one such retry per call, and only after a run that took at most RETRY_MAX_RUN_SEC, so the worst case
+    stays within RETRY_MAX_RUN_SEC of the fallback chain's.
+    A non-zero exit (quota, auth, timeout) goes straight to the next engine.
     `engine_models` maps an engine to its own model (e.g. {"claude": "sonnet"}); `model` is for the rest.
+    `stop`, once set (another part failed on every engine), ends the call before the next engine run.
     """
     prompt_bytes = len(prompt.encode("utf-8"))
+    retry_left = True
     for name in engines:
         adapter = adapters[name]
         if adapter.max_prompt_bytes is not None and prompt_bytes > adapter.max_prompt_bytes:
             print(f"::warning::Engine '{name}' skipped{label}: prompt {prompt_bytes:,} bytes > its limit "
                   f"{adapter.max_prompt_bytes:,} bytes. Trying fallback...")
             continue
-        print(f"Attempting review{label} with engine: {name}...")
-        raw_output, retcode = adapter.run(prompt=prompt, work_dir=work_dir,
-                                          model=engine_model(name, model, engine_models), effort=effort)
-        review, counts, parse_err = sanitize_and_parse_review(raw_output, summary_key)
-        if retcode == 0 and not parse_err:
-            print(f"Engine '{name}' completed review{label} successfully.")
-            return name, review, counts
-        reason = parse_err or f"exited with code {retcode} ({adapter.classify_error(raw_output, retcode)})"
-        print(f"::warning::Engine '{name}' failed{label} ({reason}). Trying fallback...")
+        retry = ""
+        while True:
+            if stop is not None and stop.is_set():
+                print(f"Stopped{label} before engine '{name}': another part failed on every engine.")
+                return None
+            print(f"Attempting review{label} with engine: {name}{retry}...")
+            started = time.monotonic()
+            raw_output, retcode = adapter.run(prompt=prompt, work_dir=work_dir,
+                                              model=engine_model(name, model, engine_models), effort=effort)
+            took = time.monotonic() - started
+            review, counts, parse_err = sanitize_and_parse_review(raw_output, summary_key)
+            if retcode == 0 and not parse_err:
+                print(f"Engine '{name}' completed review{label}{retry} successfully.")
+                return name, review, counts
+            reason = f"exit code {retcode}"
+            if retcode != 0:
+                reason += f", {adapter.classify_error(raw_output[-CLASSIFY_TAIL_CHARS:], retcode)}"
+            if parse_err:
+                reason += f"; {parse_err}"
+            # A slow run is not repeated: the jobs' timeouts (15 min in this repo's workflows) leave no room for
+            # a second long run before the fallback chain
+            again = (retcode == 0 and retry_left and took <= RETRY_MAX_RUN_SEC
+                     and not (stop is not None and stop.is_set()))
+            print(f"::warning::Engine '{name}' failed{label}{retry} ({reason}). "
+                  f"{'Retrying the same engine once' if again else 'Trying fallback'}...")
+            print_output_tail(name, raw_output, summary_key, label)
+            if not again:
+                break
+            retry_left, retry = False, " (retry)"
     return None
 
 
@@ -249,10 +331,13 @@ def review_diff(diff: str, part_bytes: int, engines: list[str], adapters: dict[s
             with lock:
                 tried = list(order)
             got = run_with_fallback(prompt, tried, adapters, summary_key, str(part_dir), model, effort, label,
-                                    engine_models=engine_models)
+                                    engine_models=engine_models, stop=failed)
         if not got:
-            failed.set()
-            print(f"Every engine failed on part {i}/{len(parts)}; not merging a partial review.")
+            if failed.is_set():     # stopped by run_with_fallback (or failed too) after another part failed
+                print(f"Part {i}/{len(parts)} ended early: another part failed on every engine.")
+            else:
+                failed.set()
+                print(f"Every engine failed on part {i}/{len(parts)}; not merging a partial review.")
             return None
         with lock:
             order[:] = [got[0]] + [e for e in order if e != got[0]]
