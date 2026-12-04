@@ -157,7 +157,7 @@ jobs:
           echo "Checkout verified: $CHECKOUT_SHA"
 
       - name: Run LLM PR Reviewer
-        uses: cakel/llm-pr-reviewer@35bdace317219e9f4eee40fba645ad93c17e8622  # v1.3.2 (claude on Sonnet, login check; local WORKTREE fix) — tags are mutable; callers pin this file by SHA, so pin the action too
+        uses: cakel/llm-pr-reviewer@289003b199e9f3a2aeb8b6fd38d48e5b3302eb80  # v1.3.3 (kiro on claude-sonnet-4.6, retry on a missing summary line, failure output in the log) — tags are mutable; callers pin this file by SHA, so pin the action too
         # Security note: This action runs in the same runner context.
         # For maximum isolation, use a dedicated runner with minimal permissions.
         with:
@@ -165,8 +165,6 @@ jobs:
           engines: ${{ inputs.engines }}
           effort: ${{ inputs.effort }}
           claude-model: ${{ inputs.claude-model }}
-          # Needs an action pin that has the kiro-model input (the release after v1.3.2); callers pin this
-          # file by SHA, so move the action pin above before telling callers to bump
           kiro-model: ${{ inputs.kiro-model }}
           max-diff-bytes: ${{ inputs.max-diff-bytes }}
           max-total-diff-bytes: ${{ inputs.max-total-diff-bytes }}
