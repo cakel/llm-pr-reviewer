@@ -556,7 +556,10 @@ class TestPlanWorkers(unittest.TestCase):
     def test_no_proc_or_cgroup_falls_back_to_cpu_count(self):
         # Windows (and macOS): no /proc, no cgroup files, no os.sched_getaffinity, no os.getloadavg.
         # The intended result there is a working fallback, not an error.
-        with patch.object(runner, "_read", return_value=None),              patch("os.sched_getaffinity", side_effect=AttributeError, create=True),              patch("os.getloadavg", side_effect=AttributeError, create=True),              patch("os.cpu_count", return_value=6):
+        with patch.object(runner, "_read", return_value=None), \
+             patch("os.sched_getaffinity", side_effect=AttributeError, create=True), \
+             patch("os.getloadavg", side_effect=AttributeError, create=True), \
+             patch("os.cpu_count", return_value=6):
             self.assertEqual(runner.available_cpus(), 6)
             self.assertIsNone(runner.available_memory_bytes())    # memory unknown: not a limit
             self.assertFalse(runner.cpu_busy(6))

@@ -165,8 +165,10 @@ class TestWorktreeMode(unittest.TestCase):
             f.write("[core]\n\tautocrlf = true\n")
         with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": cfg, "GIT_CONFIG_NOSYSTEM": "1"}):
             diff = self.guard().get_diff()
+            summary = self.guard().build_change_summary()             # its own git call takes the same setting
         changed = [l for l in diff.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
         self.assertEqual(changed, ["-b", "+B"], diff)
+        self.assertIn("| `eol.txt` | 1 | 1 |", summary)
 
     def test_untrusted_autocrlf_value_is_not_passed_through(self):
         cfg = os.path.join(self.cfg_dir(), "odd.gitconfig")       # outside the repo, or it is an untracked file
