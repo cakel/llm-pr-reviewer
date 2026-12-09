@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from .gate import GateKeeper
 from .prompt import build_fix_prompt, generate_tokens
 from .runner import ReviewResult, available_engines, engine_model, review_diff, run_with_fallback
 from .state import StateManager
+from .utils import utf8_stdio
 
 
 AVAILABLE_ADAPTERS = {
@@ -87,13 +89,14 @@ def build_oversize_comment(base: str, head: str, size: int, limit: int, setting:
 
 
 def main() -> int:
+    utf8_stdio()
     args = parse_args()
 
     # Auto-resolve missing SHAs or PR author (useful for issue_comment triggers)
     if (not args.base or not args.head or not args.pr_author) and args.repo and args.pr:
         try:
             cmd = ["gh", "pr", "view", str(args.pr), "--repo", args.repo, "--json", "baseRefOid,headRefOid,author"]
-            res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
             info = json.loads(res.stdout)
             args.base = args.base or info.get("baseRefOid", "")
             args.head = args.head or info.get("headRefOid", "")
@@ -127,8 +130,9 @@ def main() -> int:
     diff_guard = DiffGuard(workspace=args.workspace, base_sha=args.base, head_sha=args.head)
     if args.diff_file and os.path.isfile(args.diff_file):
         try:
-            with open(args.diff_file, "r", encoding="utf-8", errors="replace") as f:
-                diff_content = f.read()
+            # newline="": keep a lone CR inside a line (see DiffGuard._git); CRLF still becomes LF
+            with open(args.diff_file, "r", encoding="utf-8", errors="replace", newline="") as f:
+                diff_content = f.read().replace("\r\n", "\n")
             print(f"Loaded pre-verified diff from {args.diff_file} ({len(diff_content.encode('utf-8'))} bytes)")
         except Exception as exc:
             print(f"Failed to read diff-file: {exc}", file=sys.stderr)
@@ -210,7 +214,7 @@ def main() -> int:
 
     engine_models = {name: m for name, m in (("claude", args.claude_model), ("kiro", args.kiro_model)) if m}
 
-    work_dir = Path("/tmp") / f"review_{args.pr}_{args.head[:7]}"
+    work_dir = Path(tempfile.gettempdir()) / f"review_{args.pr}_{args.head[:7]}"
     work_dir.mkdir(parents=True, exist_ok=True)
 
     if is_fix_mode:

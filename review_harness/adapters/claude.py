@@ -4,7 +4,7 @@ import json
 import os
 import shutil
 import subprocess
-from .base import EngineAdapter, cli_output
+from .base import EngineAdapter, cli_output, run_cli
 
 
 class ClaudeAdapter(EngineAdapter):
@@ -23,7 +23,7 @@ class ClaudeAdapter(EngineAdapter):
         if not shutil.which("claude"):
             return False
         try:
-            res = subprocess.run(
+            res = run_cli(
                 ["claude", "--version"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -36,8 +36,8 @@ class ClaudeAdapter(EngineAdapter):
         if any(os.environ.get(k) for k in self.NON_OAUTH_ENV):
             return True
         try:
-            status = subprocess.run(["claude", "auth", "status", "--json"],
-                                    capture_output=True, text=True, timeout=15)
+            status = run_cli(["claude", "auth", "status", "--json"],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
             info = json.loads(status.stdout)
         except Exception:
             return True   # a CLI without `auth status`: let the run decide (it falls back on failure)
@@ -75,13 +75,13 @@ class ClaudeAdapter(EngineAdapter):
             cmd.extend(["--effort", effort])
 
         try:
-            res = subprocess.run(
+            res = run_cli(
                 cmd,
                 input=prompt,
                 cwd=work_dir,
                 env=env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_sec,
             )
             output = cli_output(res.stdout, res.stderr, res.returncode)

@@ -26,7 +26,7 @@ class GateKeeper:
             ]
             env = os.environ.copy()
             env["GH_TOKEN"] = self.token
-            res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=15)
+            res = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
             if res.returncode != 0:
                 return False
 

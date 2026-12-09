@@ -540,7 +540,7 @@ class TestPlanWorkers(unittest.TestCase):
                  "/sys/fs/cgroup/system.slice/runner.service/cpu.max": "max 100000",
                  "/sys/fs/cgroup/system.slice/cpu.max": "300000 100000"}
         with patch.object(runner, "_read", side_effect=files.get), \
-             patch("os.sched_getaffinity", return_value=set(range(16))):
+             patch("os.sched_getaffinity", return_value=set(range(16)), create=True):
             self.assertEqual(runner.available_memory_bytes(), 2**30)   # service MemoryMax, not host RAM
             self.assertEqual(runner.available_cpus(), 3)              # parent slice CPUQuota=300%
 
@@ -549,9 +549,22 @@ class TestPlanWorkers(unittest.TestCase):
                  "/sys/fs/cgroup/memory.max": str(3 * 2**30), "/sys/fs/cgroup/memory.current": str(2**30),
                  "/sys/fs/cgroup/cpu.max": "200000 100000"}
         with patch.object(runner, "_read", side_effect=files.get), \
-             patch("os.sched_getaffinity", return_value=set(range(16))):
+             patch("os.sched_getaffinity", return_value=set(range(16)), create=True):
             self.assertEqual(runner.available_memory_bytes(), 2 * 2**30)
             self.assertEqual(runner.available_cpus(), 2)
+
+    def test_no_proc_or_cgroup_falls_back_to_cpu_count(self):
+        # Windows (and macOS): no /proc, no cgroup files, no os.sched_getaffinity, no os.getloadavg.
+        # The intended result there is a working fallback, not an error.
+        with patch.object(runner, "_read", return_value=None), \
+             patch("os.sched_getaffinity", side_effect=AttributeError, create=True), \
+             patch("os.getloadavg", side_effect=AttributeError, create=True), \
+             patch("os.cpu_count", return_value=6):
+            self.assertEqual(runner.available_cpus(), 6)
+            self.assertIsNone(runner.available_memory_bytes())    # memory unknown: not a limit
+            self.assertFalse(runner.cpu_busy(6))
+            self.assertEqual(runner.plan_workers(10), 4)           # default cap; memory does not lower it
+            self.assertEqual(runner.plan_workers(10, max_parallel=8), 6)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,7 @@ class CommentManager:
         env = os.environ.copy()
         if self.token:
             env["GH_TOKEN"] = self.token
-        res = subprocess.run(["gh", *args], env=env, capture_output=True, text=True, check=True)
+        res = subprocess.run(["gh", *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
         return res.stdout
 
     def update_pr_description(self, change_summary_markdown: str) -> None:
@@ -44,7 +45,7 @@ class CommentManager:
         updated = change_summary_markdown.strip() + "\n\n" + clean_body.strip()
         updated = updated.strip() + "\n"
 
-        temp_body = Path("/tmp") / f"pr_body_{self.pr_number}.md"
+        temp_body = Path(tempfile.gettempdir()) / f"pr_body_{self.pr_number}.md"
         temp_body.write_text(updated, encoding="utf-8")
         self._gh("pr", "edit", str(self.pr_number), "--repo", self.repo, "--body-file", str(temp_body))
 
@@ -86,7 +87,7 @@ class CommentManager:
         comments = [json.loads(line) for line in out.splitlines() if line.strip()]
         comments.sort(key=lambda c: c.get("created_at", ""))
 
-        temp_comment = Path("/tmp") / f"review_comment_{head_sha[:7]}.md"
+        temp_comment = Path(tempfile.gettempdir()) / f"review_comment_{head_sha[:7]}.md"
         temp_comment.write_text(review_comment_markdown, encoding="utf-8")
 
         same_commit = [c for c in comments if f"kiro-review-sha:{head_sha}" in c["body"]]
@@ -127,7 +128,7 @@ class CommentManager:
                 f"<details>\n<summary>{title}</summary>\n\n{inner.strip()}\n\n</details>\n"
             )
 
-            temp_fold = Path("/tmp") / f"fold_{cid}.md"
+            temp_fold = Path(tempfile.gettempdir()) / f"fold_{cid}.md"
             temp_fold.write_text(collapsed, encoding="utf-8")
             try:
                 self._gh("api", "-X", "PATCH", f"repos/{self.repo}/issues/comments/{cid}", "-F", f"body=@{temp_fold}")
@@ -148,7 +149,7 @@ class CommentManager:
         marker = f"<!-- kiro-fix-comment -->\n<!-- kiro-fix-sha:{head_sha} -->\n"
         header = f"## 🛠️ AI Fix Suggestions ({engine_name.upper()} / {model}, {effort})\n\n"
         full_comment = marker + header + body
-        temp_file = Path("/tmp") / f"fix_comment_{self.pr_number}.md"
+        temp_file = Path(tempfile.gettempdir()) / f"fix_comment_{self.pr_number}.md"
         temp_file.write_text(full_comment, encoding="utf-8")
         out = self._gh("pr", "comment", str(self.pr_number), "--repo", self.repo, "--body-file", str(temp_file))
         return out
