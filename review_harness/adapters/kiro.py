@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import threading
-from .base import EngineAdapter, cli_output
+from .base import EngineAdapter, cli_output, run_cli
 
 
 class KiroAdapter(EngineAdapter):
@@ -21,7 +21,7 @@ class KiroAdapter(EngineAdapter):
         if not shutil.which("kiro-cli"):
             return False
         try:
-            res = subprocess.run(
+            res = run_cli(
                 ["kiro-cli", "whoami"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -41,7 +41,7 @@ class KiroAdapter(EngineAdapter):
             if not self._models_checked:
                 self._models_checked = True
                 try:
-                    res = subprocess.run(
+                    res = run_cli(
                         ["kiro-cli", "chat", "--list-models", "--format", "json"],
                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                     )
@@ -94,7 +94,7 @@ class KiroAdapter(EngineAdapter):
             cmd.extend(["--effort", effort])
 
         try:
-            res = subprocess.run(
+            res = run_cli(
                 cmd,
                 input=prompt,
                 cwd=work_dir,

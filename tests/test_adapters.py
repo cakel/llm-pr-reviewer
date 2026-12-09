@@ -8,6 +8,18 @@ from review_harness.adapters.codex import CodexAdapter
 from review_harness.adapters.agy import AgyAdapter
 from review_harness.adapters.base import cli_output
 
+_windows_off = patch("review_harness.adapters.base.WINDOWS", False)
+
+
+def setUpModule():
+    # These tests mock subprocess.run; the Windows path (PATHEXT lookup, tree kill via Popen) is tested in
+    # test_platform.py, so it is switched off here on every OS
+    _windows_off.start()
+
+
+def tearDownModule():
+    _windows_off.stop()
+
 
 class TestAdapters(unittest.TestCase):
     def test_adapter_names(self):

@@ -26,9 +26,20 @@ INSTRUCTION_PATTERN = re.compile(base64.b64decode(_INSTRUCTION_PATTERN_B64).deco
 
 
 def added_lines(diff_content: str):
-    """Text of each line the diff adds (`+`, not the `+++` header)."""
-    for line in diff_content.splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
+    """Text of each line the diff adds.
+
+    Lines are split on newlines only, as git writes them: str.splitlines() also breaks on form feed, NEL and
+    U+2028, which cut a marker off its `+` line. A `+++` line is a file header only before the first `@@` of
+    a file's section; inside a hunk it is an added line whose text starts with `++`.
+    """
+    in_hunk = False
+    for line in diff_content.split("\n"):
+        line = line[:-1] if line.endswith("\r") else line
+        if line.startswith(("diff --git ", "diff --cc ")):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif line.startswith("+") and (in_hunk or not line.startswith("+++")):
             yield line[1:]
 
 
@@ -149,11 +160,16 @@ class DiffGuard:
              "-c", "diff.external=", "-c", "diff.textconv=", *args],
             env=env,
             capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
         )
+        # Decoded by hand: text mode also turns a lone CR into a newline, which split an added line and cut a
+        # control marker off its `+`. CRLF still becomes LF, as text mode did, so the review text is unchanged.
+        out = res.stdout.decode("utf-8", errors="replace")
+        if "-z" not in args:                          # a -z path list is kept byte-exact (a name may hold CRLF)
+            out = out.replace("\r\n", "\n")
         if res.returncode not in ok_codes:
-            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
-        return res.stdout
+            raise subprocess.CalledProcessError(res.returncode, res.args, output=out,
+                                                stderr=res.stderr.decode("utf-8", errors="replace"))
+        return out
 
     def verify_safety(self, diff_content: str, max_bytes: int = DEFAULT_MAX_DIFF_BYTES) -> tuple[bool, str]:
         """Verify the diff against prompt injection and attribute hijacking."""
@@ -166,7 +182,8 @@ class DiffGuard:
 
         # 2. Submodule check
         raw_diff = self._git("diff", "--raw", *self._range())
-        if re.search(r"^:160000 ", raw_diff, re.MULTILINE):
+        # Either mode column: ":160000 160000" changed, ":160000 000000" removed, ":000000 160000" added
+        if re.search(r"^:(?:160000 \d{6}|\d{6} 160000) ", raw_diff, re.MULTILINE):
             return False, "Submodule change detected; refusing automated review."
 
         # 3. Attributes check (reject PRs modifying .gitattributes)

@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from .base import EngineAdapter, cli_output
+from .base import EngineAdapter, cli_output, run_cli
 
 
 class CodexAdapter(EngineAdapter):
@@ -14,7 +14,7 @@ class CodexAdapter(EngineAdapter):
         if not shutil.which("codex"):
             return False
         try:
-            res = subprocess.run(
+            res = run_cli(
                 ["codex", "--version"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -52,7 +52,7 @@ class CodexAdapter(EngineAdapter):
             cmd.extend(["-m", model])
 
         try:
-            res = subprocess.run(
+            res = run_cli(
                 cmd,
                 input=prompt,
                 cwd=work_dir,
