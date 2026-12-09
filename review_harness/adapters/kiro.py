@@ -43,7 +43,7 @@ class KiroAdapter(EngineAdapter):
                 try:
                     res = subprocess.run(
                         ["kiro-cli", "chat", "--list-models", "--format", "json"],
-                        capture_output=True, text=True, timeout=30,
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                     )
                     if res.returncode == 0:
                         models = json.loads(res.stdout).get("models", [])
@@ -100,7 +100,7 @@ class KiroAdapter(EngineAdapter):
                 cwd=work_dir,
                 env=env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_sec,
             )
             output = cli_output(res.stdout, res.stderr, res.returncode)

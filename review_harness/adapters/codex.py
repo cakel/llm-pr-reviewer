@@ -57,7 +57,7 @@ class CodexAdapter(EngineAdapter):
                 input=prompt,
                 cwd=work_dir,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_sec,
             )
             if last_msg_path.exists():

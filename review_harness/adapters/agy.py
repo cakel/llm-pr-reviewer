@@ -49,7 +49,7 @@ class AgyAdapter(EngineAdapter):
                 cmd,
                 cwd=work_dir,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_sec,
             )
             output = cli_output(res.stdout, res.stderr, res.returncode)

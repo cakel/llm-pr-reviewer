@@ -37,7 +37,7 @@ class ClaudeAdapter(EngineAdapter):
             return True
         try:
             status = subprocess.run(["claude", "auth", "status", "--json"],
-                                    capture_output=True, text=True, timeout=15)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
             info = json.loads(status.stdout)
         except Exception:
             return True   # a CLI without `auth status`: let the run decide (it falls back on failure)
@@ -81,7 +81,7 @@ class ClaudeAdapter(EngineAdapter):
                 cwd=work_dir,
                 env=env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout_sec,
             )
             output = cli_output(res.stdout, res.stderr, res.returncode)

@@ -17,6 +17,7 @@ from .gate import GateKeeper
 from .prompt import build_fix_prompt, generate_tokens
 from .runner import ReviewResult, available_engines, engine_model, review_diff, run_with_fallback
 from .state import StateManager
+from .utils import utf8_stdio
 
 
 AVAILABLE_ADAPTERS = {
@@ -87,13 +88,14 @@ def build_oversize_comment(base: str, head: str, size: int, limit: int, setting:
 
 
 def main() -> int:
+    utf8_stdio()
     args = parse_args()
 
     # Auto-resolve missing SHAs or PR author (useful for issue_comment triggers)
     if (not args.base or not args.head or not args.pr_author) and args.repo and args.pr:
         try:
             cmd = ["gh", "pr", "view", str(args.pr), "--repo", args.repo, "--json", "baseRefOid,headRefOid,author"]
-            res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
             info = json.loads(res.stdout)
             args.base = args.base or info.get("baseRefOid", "")
             args.head = args.head or info.get("headRefOid", "")

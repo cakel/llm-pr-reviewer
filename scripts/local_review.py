@@ -18,6 +18,7 @@ from review_harness.adapters.claude import ClaudeAdapter
 from review_harness.diff_guard import DiffGuard
 from review_harness.prompt import generate_tokens
 from review_harness.runner import review_diff
+from review_harness.utils import utf8_stdio
 
 
 def parse_args():
@@ -47,6 +48,7 @@ def parse_args():
 
 
 def main():
+    utf8_stdio()
     args = parse_args()
     workspace = os.path.abspath(args.workspace)
     print(f"🔍 Running Local Adversarial Review on: {workspace}")

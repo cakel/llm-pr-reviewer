@@ -19,7 +19,7 @@ class CommentManager:
         env = os.environ.copy()
         if self.token:
             env["GH_TOKEN"] = self.token
-        res = subprocess.run(["gh", *args], env=env, capture_output=True, text=True, check=True)
+        res = subprocess.run(["gh", *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
         return res.stdout
 
     def update_pr_description(self, change_summary_markdown: str) -> None:
