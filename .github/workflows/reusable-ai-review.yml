@@ -157,7 +157,7 @@ jobs:
           echo "Checkout verified: $CHECKOUT_SHA"
 
       - name: Run LLM PR Reviewer
-        uses: cakel/llm-pr-reviewer@289003b199e9f3a2aeb8b6fd38d48e5b3302eb80  # v1.3.3 (kiro on claude-sonnet-4.6, retry on a missing summary line, failure output in the log) — tags are mutable; callers pin this file by SHA, so pin the action too
+        uses: cakel/llm-pr-reviewer@28f14561a8a78f97ca3bfc5062a90f3c0128fbd6  # v1.3.4 (instruction-like diff text reviewed as data; UTF-8 subprocess I/O on Windows/cp949) — tags are mutable; callers pin this file by SHA, so pin the action too
         # Security note: This action runs in the same runner context.
         # For maximum isolation, use a dedicated runner with minimal permissions.
         with:
