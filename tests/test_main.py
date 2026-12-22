@@ -160,7 +160,6 @@ class TestSplitReview(unittest.TestCase):
                  patch.object(m.DiffGuard, "build_change_summary", return_value=""), \
                  patch.object(m.CommentManager, "update_pr_description"), \
                  patch.object(m.CommentManager, "fetch_previous_findings", return_value=None), \
-                 patch.object(m.StateManager, "record_success"), \
                  patch.object(m.CommentManager, "post_and_collapse_reviews") as post, \
                  contextlib.redirect_stdout(io.StringIO()):
                 code = m.main()
@@ -173,6 +172,41 @@ class TestSplitReview(unittest.TestCase):
         self.assertIn(f"{len(fake.calls)}개 묶음으로 분할 리뷰", body)
         self.assertIn(f"minor {len(fake.calls)}", body)          # counts summed over parts
         self.assertIn("decision=approve\n", output)
+
+
+class TestEngineOrder(unittest.TestCase):
+    def test_every_run_starts_with_the_configured_order(self):
+        """A fallback that reviewed the last PR must not go first on the next one."""
+        from review_harness import main as m
+        from test_chunking import FakeAdapter
+        argv = ["main", "--repo", "owner/repo", "--pr", "7", "--base", "a" * 40, "--head", "b" * 40,
+                "--pr-author", "owner", "--engines", "claude,agy", "--no-post-comment", "--no-submit-review"]
+        tried = []
+
+        class Engine(FakeAdapter):
+            def run(self, *args, **kwargs):
+                tried.append(self.name)
+                if self.name == "claude":
+                    return "usage limit reached", 1
+                return super().run(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as home, patch("sys.argv", argv), \
+             patch.dict(os.environ, {"HOME": home, "USERPROFILE": home,
+                                      "GITHUB_OUTPUT": os.path.join(home, "output"),
+                                      "GITHUB_STEP_SUMMARY": os.path.join(home, "summary")}), \
+             patch.dict(m.AVAILABLE_ADAPTERS, {"claude": Engine("claude"), "agy": Engine("agy")}, clear=True), \
+             patch.object(m.GateKeeper, "is_authorized", return_value=(True, "ok")), \
+             patch.object(m.DiffGuard, "_git", return_value="diff --git a/f b/f\n+x\n"), \
+             patch.object(m.DiffGuard, "verify_safety", return_value=(True, "ok")), \
+             patch.object(m.DiffGuard, "get_sensitive_paths", return_value=[]), \
+             patch.object(m.DiffGuard, "build_change_summary", return_value=""), \
+             patch.object(m.CommentManager, "update_pr_description"), \
+             patch.object(m.CommentManager, "fetch_previous_findings", return_value=None), \
+             patch.object(m.CommentManager, "post_and_collapse_reviews"), \
+             contextlib.redirect_stdout(io.StringIO()):
+            codes = [m.main(), m.main()]
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual(tried, ["claude", "agy", "claude", "agy"])
 
 
 if __name__ == "__main__":

@@ -17,7 +17,6 @@ from .diff_guard import DiffGuard
 from .gate import GateKeeper
 from .prompt import build_fix_prompt, generate_tokens
 from .runner import ReviewResult, available_engines, engine_model, review_diff, run_with_fallback
-from .state import StateManager
 from .utils import utf8_stdio
 
 
@@ -58,7 +57,6 @@ def parse_args() -> argparse.Namespace:
                              "own default 'auto'. The action sets claude-sonnet-4.6: auto picks a model per request and "
                              "sometimes leaves out the summary line")
     parser.add_argument("--effort", default="medium")
-    parser.add_argument("--state-file", default=None)
     parser.add_argument("--diff-file", default=None, help="Path to pre-verified diff file")
     parser.add_argument("--max-diff-bytes", type=int, default=DiffGuard.DEFAULT_MAX_DIFF_BYTES,
                         help="Largest diff (UTF-8 bytes) sent in one review call; a bigger diff is split by file into parts")
@@ -217,8 +215,9 @@ def main() -> int:
     sensitive_paths = diff_guard.get_sensitive_paths()
 
     requested_engines = [e.strip() for e in args.engines.split(",") if e.strip() in AVAILABLE_ADAPTERS]
-    state_mgr = StateManager(state_file_path=args.state_file)
-    engines = available_engines(state_mgr.prioritize_engines(requested_engines), AVAILABLE_ADAPTERS)
+    # Always the configured order: remembering the last successful engine across runs kept a fallback first
+    # long after the preferred engine had recovered
+    engines = available_engines(requested_engines, AVAILABLE_ADAPTERS)
 
     engine_models = {name: m for name, m in (("claude", args.claude_model), ("kiro", args.kiro_model)) if m}
 
@@ -236,7 +235,7 @@ def main() -> int:
         )
         got = run_with_fallback(prompt, engines, AVAILABLE_ADAPTERS, summary_key, str(work_dir), args.model, args.effort,
                                 engine_models=engine_models)
-        result = None if not got else ReviewResult(review=got[1], counts=got[2], engines=[got[0]], last_engine=got[0])
+        result = None if not got else ReviewResult(review=got[1], counts=got[2], engines=[got[0]])
     else:
         result = review_diff(
             diff=diff_content,
@@ -258,7 +257,6 @@ def main() -> int:
     if not result or not result.review:
         print("All candidate LLM review engines failed or produced invalid summaries.", file=sys.stderr)
         return 1
-    state_mgr.record_success(result.last_engine)
     chosen_engine = ",".join(result.engines)
     cleaned_review = result.review
     counts = result.counts
