@@ -157,7 +157,7 @@ jobs:
           echo "Checkout verified: $CHECKOUT_SHA"
 
       - name: Run LLM PR Reviewer
-        uses: cakel/llm-pr-reviewer@6de26b5339d019d8f68ac19ee5603bd46055e7b2  # v1.3.5 (engine order claude,agy,codex,kiro; review shows the model claude resolved to) — tags are mutable; callers pin this file by SHA, so pin the action too
+        uses: cakel/llm-pr-reviewer@72e81f814d9cc45a943f8eb1bbfb5396efe4e914  # v1.3.6 (engines always tried in the configured order) — tags are mutable; callers pin this file by SHA, so pin the action too
         # Security note: This action runs in the same runner context.
         # For maximum isolation, use a dedicated runner with minimal permissions.
         with:
