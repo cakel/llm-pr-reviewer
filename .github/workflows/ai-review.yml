@@ -41,5 +41,5 @@ jobs:
         uses: ./
         with:
           github-token: ${{ github.token }}
-          engines: "kiro,codex,agy"
+          engines: "claude,agy,codex,kiro"
           effort: "medium"

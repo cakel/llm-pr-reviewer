@@ -38,6 +38,28 @@ class TestMainArgs(unittest.TestCase):
         with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1", "--claude-model", ""]):
             self.assertEqual(parse_args().claude_model, "")
 
+    def test_engines_default_to_claude_first(self):
+        with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1"]):
+            self.assertEqual(parse_args().engines, "claude,agy,codex,kiro")
+
+    def test_model_label_shows_the_resolved_model(self):
+        from review_harness import main as m
+
+        class Resolved:
+            def __init__(self, models):
+                self.models = models
+
+            def resolved_models(self):
+                return self.models
+
+        with patch.dict(m.AVAILABLE_ADAPTERS, {"claude": Resolved(["claude-sonnet-5-6"]),
+                                               "same": Resolved(["exact-id"]), "none": Resolved([]),
+                                               "kiro": object()}):
+            self.assertEqual(m.model_label("claude", "sonnet"), "sonnet → claude-sonnet-5-6")
+            self.assertEqual(m.model_label("same", "exact-id"), "exact-id")
+            self.assertEqual(m.model_label("none", "sonnet"), "sonnet")
+            self.assertEqual(m.model_label("kiro", "claude-sonnet-4.6"), "claude-sonnet-4.6")  # no resolved_models
+
     def test_kiro_model_defaults_to_kiro_cli_auto(self):
         with patch("sys.argv", ["main", "--repo", "owner/repo", "--pr", "1"]):
             self.assertEqual(parse_args().kiro_model, "")              # the action passes claude-sonnet-4.6

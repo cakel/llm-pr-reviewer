@@ -214,7 +214,7 @@ jobs:
         uses: cakel/llm-pr-reviewer@86406954488dc77bbf657cc639ba5bab86f366cf # v1.3.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          engines: "kiro,codex,agy,claude"
+          engines: "claude,agy,codex,kiro"
 ```
 
 ---

@@ -1,5 +1,5 @@
 name: "Multi-CLI LLM PR Reviewer"
-description: "AI PR review with automatic quota fallback across Kiro, Codex, and Agy CLI engines, maintainer gating, and Jules-style history."
+description: "AI PR review with automatic quota fallback across Claude, Agy, Codex, and Kiro CLI engines, maintainer gating, and Jules-style history."
 author: "cakel"
 
 inputs:
@@ -8,9 +8,9 @@ inputs:
     required: false
     default: "${{ github.token }}"
   engines:
-    description: "Comma-separated list of CLI engines to attempt in order (kiro, codex, agy, claude)"
+    description: "Comma-separated list of CLI engines to attempt in order (claude, agy, codex, kiro)"
     required: false
-    default: "kiro,codex,agy,claude"
+    default: "claude,agy,codex,kiro"
   model:
     description: "Model override for CLI engines (passed to every engine that has no model of its own; claude-model wins for claude, and kiro uses this when kiro-model is empty)"
     required: false

@@ -85,6 +85,41 @@ class TestAdapters(unittest.TestCase):
         self.assertEqual(kwargs["input"], "PROMPT" * 30000)          # not argv: E2BIG above 128 KiB
         self.assertNotIn("PROMPT" * 30000, cmd)
         self.assertEqual(cmd[cmd.index("--model") + 1], "sonnet")
+        self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
+
+    def run_claude(self, stdout, stderr="", returncode=0, model="sonnet"):
+        import contextlib, io
+        claude, log = ClaudeAdapter(), io.StringIO()
+        res = MagicMock(returncode=returncode, stdout=stdout, stderr=stderr)
+        with patch("subprocess.run", return_value=res), contextlib.redirect_stdout(log):
+            out, rc = claude.run("P", "/tmp", model=model)
+        return claude, out, rc, log.getvalue()
+
+    def test_claude_json_result_and_resolved_model(self):
+        import json
+        body = json.dumps({"type": "result", "is_error": False, "result": "review\nKEY={}\n",
+                           "modelUsage": {"claude-haiku-5-5": {"outputTokens": 12},
+                                          "claude-sonnet-5-6": {"outputTokens": 900}}})
+        claude, out, rc, log = self.run_claude(body)
+        self.assertEqual((out, rc), ("review\nKEY={}\n", 0))         # the review text, not the JSON
+        self.assertEqual(claude.resolved_models(), ["claude-sonnet-5-6", "claude-haiku-5-5"])  # most output first
+        self.assertIn("ran on model claude-sonnet-5-6, claude-haiku-5-5 (requested: sonnet)", log)
+
+    def test_claude_json_error_keeps_message_and_stderr(self):
+        import json
+        body = json.dumps({"type": "result", "is_error": True, "modelUsage": {},
+                           "result": "Failed to authenticate: run `claude auth login`"})
+        claude, out, rc, _ = self.run_claude(body, stderr="boom", returncode=1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "Failed to authenticate: run `claude auth login`\nboom")
+        self.assertEqual(claude.classify_error(out, rc), "auth_failed")
+        self.assertEqual(claude.resolved_models(), [])
+
+    def test_claude_non_json_output_is_kept(self):
+        for stdout in ("plain review\nKEY={}\n", "[1, 2]", '{"no_result": 1}', ""):
+            claude, out, _, _ = self.run_claude(stdout, stderr="err" if not stdout else "")
+            self.assertEqual(out, stdout or "err")
+            self.assertEqual(claude.resolved_models(), [])
 
     def test_classify_error(self):
         claude = ClaudeAdapter()
