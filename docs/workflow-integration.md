@@ -41,7 +41,7 @@ jobs:
         uses: cakel/llm-pr-reviewer@86406954488dc77bbf657cc639ba5bab86f366cf  # v1.3.0 — 태그·브랜치가 아닌 SHA로 고정
         with:
           github-token: ${{ github.token }}
-          engines: "kiro,codex,agy"
+          engines: "claude,agy,codex,kiro"
           effort: "medium"
 ```
 
@@ -69,7 +69,7 @@ jobs:
     with:
       runner: '["self-hosted", "llm-reviewer"]'
       review-runner: '["self-hosted", "llm-reviewer"]'
-      engines: "kiro,codex,agy"
+      engines: "claude,agy,codex,kiro"
       effort: "medium"
     secrets:
       token: ${{ secrets.GITHUB_TOKEN }}
@@ -84,7 +84,7 @@ jobs:
 | 파라미터 | 기본값 | 설명 |
 | :--- | :--- | :--- |
 | `github-token` | `${{ github.token }}` | GitHub API 호출 및 코멘트 작성을 위한 토큰 |
-| `engines` | `"kiro,codex,agy"` | 시도할 CLI 엔진 우선순위 (콤마 구분) |
+| `engines` | `"claude,agy,codex,kiro"` | 시도할 CLI 엔진 우선순위 (콤마 구분) |
 | `model` | `""` | 모든 엔진에 넘기는 모델 (기본값: 각 CLI의 디폴트 모델). claude에는 `claude-model`이 우선. kiro는 `kiro-model`이 비어 있으면 이 값을 씀 |
 | `claude-model` | `"sonnet"` | claude 엔진 전용 모델. `sonnet`은 최신 Sonnet 별칭. `""`이면 `model`, 그것도 없으면 러너의 Claude Code 기본 모델. `model`은 kiro·codex·agy에도 넘어가므로 Claude 모델 이름은 여기에 지정 |
 | `kiro-model` | `""` | kiro 엔진 전용 모델. `""`이면 `model`, 그것도 없으면 `claude-sonnet-4.6`(크레딧 1.3배). kiro-cli 기본값 `auto`는 요청마다 모델을 골라 가끔 요약 줄을 빠뜨리기 때문(→ 다음 엔진으로 폴백). `auto`를 지정하면 kiro-cli가 고름. 러너의 kiro 계정이 제공하지 않는 모델이면 경고 후 kiro-cli 기본 모델로 실행. 쓸 수 있는 이름은 러너 계정에서 `kiro-cli chat --list-models` |

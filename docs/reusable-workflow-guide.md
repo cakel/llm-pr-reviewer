@@ -15,7 +15,7 @@ precheck(권한 검증) + ai-review가 포함된 재사용 가능한 워크플�
 |-------|--------|------|
 | `runner` | `["ubuntu-latest"]` | precheck job 러너 |
 | `review-runner` | `["self-hosted", "llm-reviewer"]` | ai-review job 러너 (CLI 인증 필요) |
-| `engines` | `kiro,codex,agy,claude` | 시도할 CLI 엔진 목록 |
+| `engines` | `claude,agy,codex,kiro` | 시도할 CLI 엔진 목록(앞에서부터; 실패·한도 초과면 다음 엔진) |
 | `effort` | `medium` | 추론 노력 수준 |
 | `claude-model` | `sonnet` | claude 엔진 전용 모델(`sonnet` = 최신 Sonnet). `''`이면 러너의 Claude Code 기본 모델 |
 | `kiro-model` | `''` | kiro 엔진 전용 모델. `''`이면 `claude-sonnet-4.6`(kiro-cli 기본값 `auto`는 가끔 요약 줄을 빠뜨림), `auto`면 kiro-cli가 고름. 러너의 kiro 계정이 제공하지 않는 모델이면 경고 후 kiro-cli 기본 모델로 실행. |

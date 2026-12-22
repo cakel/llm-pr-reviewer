@@ -10,7 +10,7 @@ on:
       engines:
         description: "Engines in order of preference"
         type: string
-        default: "kiro,codex,agy,claude"
+        default: "claude,agy,codex,kiro"
       model:
         description: "Model override"
         type: string

@@ -14,7 +14,7 @@ on:
       engines:
         description: 'Comma-separated list of CLI engines to attempt'
         type: string
-        default: 'kiro,codex,agy,claude'
+        default: 'claude,agy,codex,kiro'
       effort:
         description: 'Reasoning effort level'
         type: string

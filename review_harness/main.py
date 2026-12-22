@@ -29,6 +29,14 @@ AVAILABLE_ADAPTERS = {
 }
 
 
+def model_label(engine: str, requested: str) -> str:
+    """`requested`, followed by the model(s) the engine's CLI reported it ran on when they differ from it."""
+    resolved = getattr(AVAILABLE_ADAPTERS.get(engine), "resolved_models", lambda: [])()
+    if not resolved or resolved == [requested]:
+        return requested
+    return f"{requested} → {'+'.join(resolved)}"
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Multi-engine LLM PR Reviewer")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
@@ -40,7 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--event-name", default=os.environ.get("GITHUB_EVENT_NAME", "pull_request"))
     parser.add_argument("--comment-body", default=os.environ.get("COMMENT_BODY", ""))
     parser.add_argument("--workspace", default=os.environ.get("GITHUB_WORKSPACE", "."))
-    parser.add_argument("--engines", default="kiro,codex,agy,claude")
+    parser.add_argument("--engines", default="claude,agy,codex,kiro")
     parser.add_argument("--model", default=None, help="Model passed to every engine (unless the engine has its own below)")
     parser.add_argument("--claude-model", default="sonnet",
                         help="Model for the claude engine only (default: sonnet, the latest Sonnet). '' = use --model, "
@@ -255,8 +263,10 @@ def main() -> int:
     cleaned_review = result.review
     counts = result.counts
 
-    # The model each engine that produced the review actually got ("auto" = the CLI's own default)
-    model_tag = ",".join(dict.fromkeys(engine_model(e, args.model, engine_models) or "auto" for e in result.engines))
+    # The model each engine that produced the review was asked for ("auto" = the CLI's own default), and the
+    # model it resolved to where the CLI reports one (claude: "sonnet → claude-sonnet-5-6")
+    model_tag = ",".join(dict.fromkeys(model_label(e, engine_model(e, args.model, engine_models) or "auto")
+                                       for e in result.engines))
     effort_tag = args.effort if args.effort else "medium"
 
     if is_fix_mode:

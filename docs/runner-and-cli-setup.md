@@ -67,6 +67,14 @@ agy models
 
 리뷰는 러너 계정(예: `review-runner`)의 Claude Code 로그인으로 실행됩니다. 모델은 하네스의 `claude-model` 입력(기본 `sonnet` = 최신 Sonnet)으로 정해지므로 러너의 Claude Code 기본 모델 설정과 무관합니다.
 
+`sonnet` 별칭이 가리키는 모델은 러너에 설치된 Claude Code 버전이 정합니다. 새 Sonnet이 나오면 러너 계정의 claude를 업데이트해야 그 모델로 리뷰합니다. 실제로 쓰인 모델은 리뷰 댓글 제목(`CLAUDE / sonnet → claude-sonnet-…`)과 job 로그(`Engine 'claude' ran on model …`)에 나옵니다.
+
+```bash
+# 러너 계정의 claude 버전 확인·업데이트
+sudo -u review-runner -H sh -c 'cd ~ && ~/.local/bin/claude --version'
+sudo -u review-runner -H sh -c 'cd ~ && ~/.local/bin/claude update'
+```
+
 러너 계정은 보통 로그인 셸이 없는 서비스 계정(`nologin`)이라 `sudo -u review-runner -i`는 "This account is currently not available"로 거부됩니다. 셸 없이 claude를 직접 실행합니다:
 
 ```bash
