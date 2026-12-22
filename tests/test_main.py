@@ -178,19 +178,21 @@ class TestEngineOrder(unittest.TestCase):
     def test_every_run_starts_with_the_configured_order(self):
         """A fallback that reviewed the last PR must not go first on the next one."""
         from review_harness import main as m
-        from review_harness.runner import ReviewResult
         from test_chunking import FakeAdapter
         argv = ["main", "--repo", "owner/repo", "--pr", "7", "--base", "a" * 40, "--head", "b" * 40,
                 "--pr-author", "owner", "--engines", "claude,agy", "--no-post-comment", "--no-submit-review"]
-        seen = []
+        tried = []
 
-        def fake_review(*args, **kwargs):
-            seen.append(list(kwargs["engines"]))
-            return ReviewResult(review="r", counts=dict.fromkeys(("critical", "major", "minor", "nit"), 0), engines=["agy"])      # claude failed, agy reviewed
+        class Engine(FakeAdapter):
+            def run(self, *args, **kwargs):
+                tried.append(self.name)
+                if self.name == "claude":
+                    return "usage limit reached", 1
+                return super().run(*args, **kwargs)
 
         with tempfile.TemporaryDirectory() as home, patch("sys.argv", argv), \
              patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
-             patch.dict(m.AVAILABLE_ADAPTERS, {"claude": FakeAdapter("claude"), "agy": FakeAdapter("agy")}, clear=True), \
+             patch.dict(m.AVAILABLE_ADAPTERS, {"claude": Engine("claude"), "agy": Engine("agy")}, clear=True), \
              patch.object(m.GateKeeper, "is_authorized", return_value=(True, "ok")), \
              patch.object(m.DiffGuard, "_git", return_value="diff --git a/f b/f\n+x\n"), \
              patch.object(m.DiffGuard, "verify_safety", return_value=(True, "ok")), \
@@ -199,11 +201,10 @@ class TestEngineOrder(unittest.TestCase):
              patch.object(m.CommentManager, "update_pr_description"), \
              patch.object(m.CommentManager, "fetch_previous_findings", return_value=None), \
              patch.object(m.CommentManager, "post_and_collapse_reviews"), \
-             patch.object(m, "review_diff", side_effect=fake_review), \
              contextlib.redirect_stdout(io.StringIO()):
-            m.main()
-            m.main()
-        self.assertEqual(seen, [["claude", "agy"], ["claude", "agy"]])
+            codes = [m.main(), m.main()]
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual(tried, ["claude", "agy", "claude", "agy"])
 
 
 if __name__ == "__main__":
