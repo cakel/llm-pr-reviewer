@@ -191,7 +191,9 @@ class TestEngineOrder(unittest.TestCase):
                 return super().run(*args, **kwargs)
 
         with tempfile.TemporaryDirectory() as home, patch("sys.argv", argv), \
-             patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
+             patch.dict(os.environ, {"HOME": home, "USERPROFILE": home,
+                                      "GITHUB_OUTPUT": os.path.join(home, "output"),
+                                      "GITHUB_STEP_SUMMARY": os.path.join(home, "summary")}), \
              patch.dict(m.AVAILABLE_ADAPTERS, {"claude": Engine("claude"), "agy": Engine("agy")}, clear=True), \
              patch.object(m.GateKeeper, "is_authorized", return_value=(True, "ok")), \
              patch.object(m.DiffGuard, "_git", return_value="diff --git a/f b/f\n+x\n"), \
