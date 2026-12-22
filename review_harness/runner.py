@@ -27,7 +27,6 @@ class ReviewResult:
     counts: dict[str, int]
     engines: list[str] = field(default_factory=list)   # engines that produced a part, in part order
     parts: int = 1
-    last_engine: str = ""                               # engine that produced the last finished review
 
 
 # Peak RSS of one engine CLI measured at ~165-177 MB (kiro-cli, incl. a 200 KB prompt) and ~265 MB (claude);
@@ -289,7 +288,7 @@ def review_diff(diff: str, part_bytes: int, engines: list[str], adapters: dict[s
         if not previous_findings:
             # Engines sometimes add the section anyway ("no previous block was supplied"); it says nothing
             review = drop_section(review, "Previous findings")
-        return ReviewResult(review=review, counts=counts, engines=[engine], last_engine=engine)
+        return ReviewResult(review=review, counts=counts, engines=[engine])
 
     part_files = [files_in(p) for p in parts]
     all_files = list(dict.fromkeys(f for files in part_files for f in files))
@@ -352,4 +351,4 @@ def review_diff(diff: str, part_bytes: int, engines: list[str], adapters: dict[s
     results = [(review, counts) for _, review, counts in outcomes]
 
     review, counts = merge_reviews(results, part_files, total_bytes, has_previous=bool(previous_findings))
-    return ReviewResult(review=review, counts=counts, engines=used, parts=len(parts), last_engine=order[0])
+    return ReviewResult(review=review, counts=counts, engines=used, parts=len(parts))

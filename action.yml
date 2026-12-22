@@ -27,10 +27,6 @@ inputs:
     description: "Reasoning effort (e.g. low, medium, high)"
     required: false
     default: "medium"
-  state-file:
-    description: "Custom path to persist last successful engine"
-    required: false
-    default: ""
   submit-review:
     description: "Whether to submit a formal request-changes review (default true; set false to delegate decision to workflow gate)"
     required: false
@@ -119,5 +115,4 @@ runs:
           ${{ inputs.summary-file != '' && format('--summary-file {0}', inputs.summary-file) || '' }} \
           ${{ inputs.summary-key != '' && format('--summary-key {0}', inputs.summary-key) || '' }} \
           ${{ inputs.post-comment == 'false' && '--no-post-comment' || '--post-comment' }} \
-          ${{ inputs.submit-review == 'false' && '--no-submit-review' || '--submit-review' }} \
-          ${{ inputs.state-file != '' && format('--state-file {0}', inputs.state-file) || '' }}
+          ${{ inputs.submit-review == 'false' && '--no-submit-review' || '--submit-review' }}
